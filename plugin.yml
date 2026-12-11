@@ -1,7 +1,7 @@
 name: souhi-pm
 main: souhi\pm\SouhiPM
 src-namespace-prefix: souhi\pm
-version: 0.1.0
+version: 0.1.1
 api: 5.51.0
 author: Zwuiix
 description: Receives internal player state packets from Souhi.
