@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace souhi\pm\session;
 
+use Closure;
 use pocketmine\network\mcpe\protocol\types\DimensionIds;
 use pocketmine\network\mcpe\handler\InGamePacketHandler;
 use pocketmine\permission\DefaultPermissions;
@@ -29,12 +30,17 @@ final class SouhiSession
     public array $results = [];
     /** @var list<string>|null */
     private ?array $lastPermissions = null;
-    private bool $suppressTeleport = false;
+    private bool $permissionsDirty = true;
+    private readonly Closure $permissionRecalculationListener;
 
     public function __construct(private readonly Player $player)
     {
         $this->worldState = new PlayerWorldState($player->getWorld());
         $this->incomingPacketHandler = new SouhiPacketHandler($this);
+        $this->permissionRecalculationListener = function (): void {
+            $this->permissionsDirty = true;
+        };
+        $player->getPermissionRecalculationCallbacks()->add($this->permissionRecalculationListener);
     }
 
     public function getPlayer(): Player
@@ -52,16 +58,6 @@ final class SouhiSession
         return $this->worldState;
     }
 
-    public function isSuppressingTeleport(): bool
-    {
-        return $this->suppressTeleport;
-    }
-
-    public function setSuppressingTeleport(bool $suppress): void
-    {
-        $this->suppressTeleport = $suppress;
-    }
-
     public function isWaitingForWorld(): bool
     {
         return $this->worldState->transitionDeadlineNanos !== null;
@@ -69,7 +65,9 @@ final class SouhiSession
 
     public function tick(): void
     {
-        $this->syncPermissions();
+        if ($this->permissionsDirty) {
+            $this->permissionsDirty = !$this->syncPermissions();
+        }
         $this->tickWorld();
         if ($this->player->isConnected()) {
             $this->publishTick();
@@ -80,29 +78,30 @@ final class SouhiSession
     {
         $player = $this->player;
         $state = $this->worldState;
-        if ($state->transitionDeadlineNanos === null) {
-            $state->previousNoClientPredictions = $player->hasNoClientPredictions();
-        }
-
-        $state->world = $player->getWorld();
-        ++$state->transitionId;
-        $state->transitionDeadlineNanos = hrtime(true) + self::TRANSITION_TIMEOUT_NANOS;
-        $state->inputTick = null;
-        $state->lastSnapshotPosition = null;
-        $state->forceSnapshot = false;
-        $player->setNoClientPredictions();
-
         $location = $player->getLocation();
         $packet = new PlayerChangeWorldPacket();
-        $packet->transitionId = $state->transitionId;
-        $packet->worldId = $state->world->getFolderName();
+        $packet->transitionId = $state->transitionId + 1;
+        $packet->worldId = $player->getWorld()->getFolderName();
         // Axolotl sends every PocketMine world as the Overworld.
         $packet->dimension = DimensionIds::OVERWORLD;
         $packet->position = $location->asVector3();
         $packet->yaw = $location->yaw;
         $packet->pitch = $location->pitch;
         $networkSession = $player->getNetworkSession();
-        $networkSession->sendDataPacket($packet);
+        if (!$networkSession->sendDataPacket($packet)) {
+            return false;
+        }
+
+        if ($state->transitionDeadlineNanos === null) {
+            $state->previousNoClientPredictions = $player->hasNoClientPredictions();
+        }
+        $state->world = $player->getWorld();
+        $state->transitionId = $packet->transitionId;
+        $state->transitionDeadlineNanos = hrtime(true) + self::TRANSITION_TIMEOUT_NANOS;
+        $state->inputTick = null;
+        $state->lastSnapshotPosition = null;
+        $state->forceSnapshot = false;
+        $player->setNoClientPredictions();
         return true;
     }
 
@@ -111,13 +110,17 @@ final class SouhiSession
     {
         $player = $this->player;
         $this->release($player, $this->worldState);
+        $player->getPermissionRecalculationCallbacks()->remove($this->permissionRecalculationListener);
+        $this->permissionsDirty = false;
 
-        $permissions = $this->lastPermissions;
         $this->lastPermissions = null;
-        if ($removePermissions && $permissions !== null && $permissions !== []
-            && $player->getNetworkSession()->isConnected()
-        ) {
-            $this->sendPermissions($player, $player->getUniqueId()->toString(), PermissionPacket::TYPE_REMOVE, $permissions);
+        if ($removePermissions && $player->getNetworkSession()->isConnected()) {
+            $this->sendPermissions(
+                $player,
+                $player->getUniqueId()->toString(),
+                PermissionPacket::TYPE_UPDATE,
+                []
+            );
         }
     }
 
@@ -221,7 +224,7 @@ final class SouhiSession
     }
 
 
-    public function syncPermissions(): void
+    private function syncPermissions(): bool
     {
         $player = $this->player;
         $uuid = $player->getUniqueId()->toString();
@@ -240,34 +243,47 @@ final class SouhiSession
         if ($this->lastPermissions === null) {
             if ($this->sendPermissions($player, $uuid, PermissionPacket::TYPE_UPDATE, $permissions)) {
                 $this->lastPermissions = $permissions;
+                return true;
             }
-            return;
+            return false;
         }
 
         $previous = $this->lastPermissions;
         $added = array_values(array_diff($permissions, $previous));
         $removed = array_values(array_diff($previous, $permissions));
-        if ($added !== [] && $this->sendPermissions($player, $uuid, PermissionPacket::TYPE_ADD, $added)) {
-            $previous = array_values(array_unique(array_merge($previous, $added)));
-            sort($previous);
-            $this->lastPermissions = $previous;
+        $sent = true;
+        if ($added !== []) {
+            if ($this->sendPermissions($player, $uuid, PermissionPacket::TYPE_ADD, $added)) {
+                $previous = array_values(array_unique(array_merge($previous, $added)));
+                sort($previous);
+                $this->lastPermissions = $previous;
+            } else {
+                $sent = false;
+            }
         }
-        if ($removed !== [] && $this->sendPermissions($player, $uuid, PermissionPacket::TYPE_REMOVE, $removed)) {
-            $previous = array_values(array_diff($previous, $removed));
-            sort($previous);
-            $this->lastPermissions = $previous;
+        if ($removed !== []) {
+            if ($this->sendPermissions($player, $uuid, PermissionPacket::TYPE_REMOVE, $removed)) {
+                $previous = array_values(array_diff($previous, $removed));
+                sort($previous);
+                $this->lastPermissions = $previous;
+            } else {
+                $sent = false;
+            }
         }
+        return $sent;
     }
 
 
     /** @param list<string> $permissions */
     private function sendPermissions(Player $player, string $uuid, int $type, array $permissions): bool
     {
-        $chunks = $permissions === [] ? [[]] : array_chunk($permissions, 2048);
-        foreach ($chunks as $chunk) {
+        $chunks = $permissions === [] ? [[]] : array_chunk($permissions, PermissionPacket::MAX_PERMISSIONS);
+        foreach ($chunks as $index => $chunk) {
             $packet = new PermissionPacket();
             $packet->uuid = $uuid;
-            $packet->type = $type;
+            $packet->type = $type === PermissionPacket::TYPE_UPDATE && $index > 0
+                ? PermissionPacket::TYPE_ADD
+                : $type;
             $packet->permissions = $chunk;
             if (!$player->getNetworkSession()->sendDataPacket($packet)) {
                 return false;

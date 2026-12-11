@@ -27,7 +27,7 @@ final class SouhiPacketPool
         ];
         foreach ($packets as $packet) {
             $id = $packet->pid();
-            if (isset($this->packets[$id])) {
+            if ($id < 0 || $id > 0x1FF || isset($this->packets[$id])) {
                 throw new LogicException('Invalid or duplicate Souhi packet ID ' . $id . ' for ' . $packet->getName());
             }
             $this->packets[$id] = $packet;

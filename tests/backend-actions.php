@@ -8,6 +8,7 @@ use pocketmine\inventory\ArmorInventory;
 use pocketmine\inventory\PlayerInventory;
 use pocketmine\inventory\PlayerOffHandInventory;
 use pocketmine\item\VanillaItems;
+use pocketmine\entity\Human;
 use pocketmine\network\mcpe\handler\InGamePacketHandler;
 use pocketmine\network\mcpe\handler\PacketHandler;
 use pocketmine\network\mcpe\InventoryManager;
@@ -15,8 +16,11 @@ use pocketmine\network\mcpe\NetworkSession;
 use pocketmine\network\mcpe\protocol\ClientboundPacket;
 use pocketmine\network\mcpe\protocol\PacketDecodeException;
 use pocketmine\network\mcpe\protocol\PacketPool;
+use pocketmine\permission\PermissibleInternal;
 use pocketmine\player\Player;
 use pocketmine\world\World;
+use pocketmine\utils\ObjectSet;
+use Ramsey\Uuid\Uuid;
 use souhi\pm\packet\ActionPacket;
 use souhi\pm\packet\PlayerActionResultsPacket;
 use souhi\pm\packet\ProtocolInfo;
@@ -34,15 +38,14 @@ function wire(object $packet): string
 }
 
 $fixtures = [
-    [PlayerActionResultsPacket::class, 0x7F07, '87fe0102ac020103ad020100'],
-    [PlayerActionResultsPacket::class, 0x7F07, '87fe0101010000'],
-    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, '82fe01ac02010003'],
-    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, '82fe01ac0201011003'],
-    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, '82fe01ac0201021003' . bin2hex(pack('g*', 1, 2, 3))],
-    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, '82fe01ac02010303' . bin2hex(pack('g*', 1, 2, 3, 4, 5, 6))],
-    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, '82fe01ac0201040305100004' . bin2hex(pack('g*', 1, 2, 3, 4, 5, 6)) . '01'],
-    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, '82fe01ac0201050300' . bin2hex(pack('g*', 1, 2, 3))],
-    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, '82fe01ac0201060a02f9ffffff0f8e0103e807'],
+    [PlayerActionResultsPacket::class, 0x1FF, 'ff0302ac020103ad020100'],
+    [PlayerActionResultsPacket::class, 0x1FF, 'ff0301010000'],
+    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, 'fa03ac02010003'],
+    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, 'fa03ac0201011003'],
+    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, 'fa03ac0201021003' . bin2hex(pack('g*', 1, 2, 3))],
+    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, 'fa03ac02010303' . bin2hex(pack('g*', 1, 2, 3, 4, 5, 6))],
+    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, 'fa03ac0201040305100004' . bin2hex(pack('g*', 1, 2, 3, 4, 5, 6)) . '01'],
+    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, 'fa03ac0201050300' . bin2hex(pack('g*', 1, 2, 3))],
 ];
 
 $pool = PacketPool::getInstance();
@@ -58,7 +61,7 @@ foreach ($fixtures as [$class, $id, $fixture]) {
     }
 }
 
-foreach (['87fe018101', '87fe0101010004'] as $fixture) {
+foreach (['ff03018101', 'ff0301010004'] as $fixture) {
     try {
         (new PlayerActionResultsPacket())->decode(new ByteBufferReader(hex2bin($fixture)));
         throw new RuntimeException('Accepted an invalid action results batch: ' . $fixture);
@@ -80,6 +83,11 @@ final class ListenerFixturePlayer extends Player
 }
 
 $player = (new ReflectionClass(ListenerFixturePlayer::class))->newInstanceWithoutConstructor();
+(new ReflectionProperty(Human::class, 'uuid'))->setValue($player, Uuid::uuid4());
+$permissible = (new ReflectionClass(PermissibleInternal::class))->newInstanceWithoutConstructor();
+(new ReflectionProperty(PermissibleInternal::class, 'permissionRecalculationCallbacks'))
+    ->setValue($permissible, new ObjectSet());
+(new ReflectionProperty(Player::class, 'perm'))->setValue($player, $permissible);
 foreach ([
     'inventory' => new PlayerInventory($player),
     'armorInventory' => new ArmorInventory($player),

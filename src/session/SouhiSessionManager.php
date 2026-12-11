@@ -50,21 +50,6 @@ final class SouhiSessionManager
 
     public function beforeSend(DataPacketSendEvent $event): void
     {
-        foreach ($event->getPackets() as $packet) {
-            if (!$packet instanceof MovePlayerPacket || $packet->mode !== MovePlayerPacket::MODE_TELEPORT) {
-                continue;
-            }
-
-            foreach ($event->getTargets() as $target) {
-                $player = $target->getPlayer();
-                if ($player !== null && $this->get($target)?->isSuppressingTeleport()) {
-                    $event->cancel();
-                    return;
-                }
-            }
-            break;
-        }
-
         foreach ($event->getTargets() as $target) {
             $player = $target->getPlayer();
             $session = $this->get($target);
@@ -95,7 +80,7 @@ final class SouhiSessionManager
         $sessions = $this->sessions;
         $this->sessions = new WeakMap();
         foreach ($sessions as $session) {
-            $session->close(removePermissions: false);
+            $session->close();
         }
     }
 }

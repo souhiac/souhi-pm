@@ -52,7 +52,7 @@ Les attaques et interactions d’entité sont traduites en actions compactes. Po
 
 ## Paquets internes
 
-Les identifiants sont réservés dans la plage `0x7F00–0x7F07`, loin des identifiants Bedrock qui évoluent avec les versions du protocole.
+Les identifiants Souhi utilisent la plage libre `0x1F8–0x1FF` du pool PocketMine de 512 entrées et restent dans la limite de 10 bits du protocole Bedrock. Le proxy et le backend doivent partager ces mêmes IDs.
 
 | Sens | Paquet | Utilité |
 |---|---|---|
@@ -86,31 +86,6 @@ Une transition possède un identifiant d’époque. Les actions et acquittements
 
 Les demandes de resynchronisation sont bornées : au plus 16 positions de bloc et 4 colonnes de chunk par paquet. Le backend limite aussi la distance des cibles et ne génère pas de chunk pour répondre à une demande. La publication des résultats d’action est regroupée jusqu’à 128 résultats par paquet.
 
-## Mesures du codec des actions
-
-Ce microbenchmark mesure l’encodage puis le décodage des payloads typés `Action` (sans réseau, sans tick PocketMine et sans le header du paquet Bedrock). Chaque point représente la moyenne d’un lot de 2 000 allers-retours. Le graphe montre la médiane et le p95 des 31 moyennes de lots : ce n’est **pas** un p95 de latence par paquet en production.
-
-![Médiane et p95 des temps de codec par type d’action](docs/assets/action-codec-benchmark.svg)
-
-| Payload | Médiane par aller-retour | p95 des moyennes de lot | Débit indicatif à la médiane |
-|---|---:|---:|---:|
-| Hotbar | 0,258 µs | 0,266 µs | 3,88 M/s |
-| Attaque | 0,363 µs | 0,415 µs | 2,75 M/s |
-| Interaction d’entité | 0,629 µs | 0,697 µs | 1,59 M/s |
-| Usage d’objet | 0,799 µs | 0,922 µs | 1,25 M/s |
-| Interaction de bloc | 1,287 µs | 1,472 µs | 0,78 M/s |
-| Relâchement d’objet | 0,570 µs | 0,710 µs | 1,75 M/s |
-
-**Environnement de cette mesure :** Windows, PHP 8.5.12 CLI, OPcache CLI activé, JIT désactivé; autoloader du PHAR Axolotl-PM. 2 000 itérations de chauffe, puis 31 lots de 2 000 allers-retours par action. Les résultats complets et les moyennes des lots sont archivés dans [`docs/benchmarks/action-codec.json`](docs/benchmarks/action-codec.json). Ils décrivent ce poste et cette version de PHP, pas une promesse de performance pour tous les serveurs.
-
-Reproduire la mesure avec un PHAR PocketMine/Axolotl-PM :
-
-```sh
-php bench/packet-codec.php "phar:///path/to/PocketMine-MP.phar/vendor/autoload.php"
-```
-
-Cette mesure isole le codec. Elle ne mesure pas la latence réseau, le traitement complet d’une action, le coût d’un tick, ni le comportement sous charge multi-joueurs.
-
 ## Installation et développement
 
 Le PHAR est nommé **`souhi-pm.phar`**. Installe la même version sur chaque backend PocketMine et déploie la version correspondante du proxy Souhi.
@@ -133,11 +108,12 @@ Pour appliquer le formatage avant une modification : `composer csfixer`.
 Les fixtures de codec et de logique backend se lancent avec l’autoloader de Composer ou celui du PHAR :
 
 ```sh
+php tests/packet-pool.php "phar:///path/to/PocketMine-MP.phar/vendor/autoload.php"
 php tests/backend-actions.php "phar:///path/to/PocketMine-MP.phar/vendor/autoload.php"
 php tests/player-resync-codec.php "phar:///path/to/PocketMine-MP.phar/vendor/autoload.php"
 ```
 
-Voir [`docs/BUILD.md`](docs/BUILD.md) pour les workflows CI et release. La CI vérifie le style, PHPStan et la génération du PHAR. Un tag de release doit correspondre à `version` dans `plugin.yml`.
+Voir [`docs/BUILD.md`](docs/BUILD.md) pour les workflows CI et release. La CI vérifie le style, PHPStan, les fixtures et la génération du PHAR. Un tag de release doit correspondre à `version` dans `plugin.yml`.
 
 ## Compatibilité et limites connues
 

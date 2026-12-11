@@ -23,6 +23,7 @@ use pocketmine\network\mcpe\protocol\types\inventory\UseItemTransactionData;
 use pocketmine\permission\DefaultPermissions;
 use pocketmine\permission\PermissionAttachmentInfo;
 use pocketmine\player\Player;
+use ReflectionMethod;
 use pocketmine\player\UsedChunkStatus;
 use pocketmine\world\format\Chunk;
 use pocketmine\world\World;
@@ -67,22 +68,11 @@ final class SouhiPacketHandler extends PacketHandler
     public function handleTeleport(TeleportPacket $packet): bool
     {
         $player = $this->session->getPlayer();
-        // PM's public position setter is teleport(); its client packet is suppressed because Souhi
-        // sends the corresponding client correction separately.
-        $wasSuppressingTeleport = $this->session->isSuppressingTeleport();
-        $this->session->setSuppressingTeleport(true);
-        try {
-            if (!$player->teleport($packet->position, $packet->yaw, $packet->pitch)) {
-                return true;
-            }
-        } finally {
-            $this->session->setSuppressingTeleport($wasSuppressingTeleport);
-        }
-
-        $handler = $player->getNetworkSession()->getHandler();
-        if ($handler instanceof InGamePacketHandler) {
-            // The client never received PM's teleport packet, so it cannot acknowledge that sync.
-            $handler->forceMoveSync = false;
+        // PM has no public accepted-movement setter. Use its entity position update path without
+        // invoking Player::teleport(), which resets unrelated interaction and movement state.
+        $setPositionAndRotation = new ReflectionMethod(Entity::class, 'setPositionAndRotation');
+        if (!$setPositionAndRotation->invoke($player, $packet->position, $packet->yaw, $packet->pitch)) {
+            return true;
         }
         $player->onGround = $packet->onGround;
         return true;
@@ -348,16 +338,16 @@ final class SouhiPacketHandler extends PacketHandler
             return true;
         }
 
-        if ($state->transitionDeadlineNanos !== null) {
-            $this->session->release($player, $state);
-            $this->syncState($player, $state, PlayerResyncPacket::ALL);
-        }
-
         if ($state->transitionId === $packet->transitionId && $state->world === $player->getWorld()) {
+            if ($state->transitionDeadlineNanos !== null) {
+                $this->syncState($player, $state, PlayerResyncPacket::ALL);
+            }
             $confirmation = new PlayerWorldReadyPacket();
             $confirmation->transitionId = $packet->transitionId;
             $confirmation->acknowledged = true;
-            $player->getNetworkSession()->sendDataPacket($confirmation);
+            if ($player->getNetworkSession()->sendDataPacket($confirmation)) {
+                $this->session->release($player, $state);
+            }
         }
 
         return true;
@@ -410,13 +400,9 @@ final class SouhiPacketHandler extends PacketHandler
         }
 
         $world = $state->world;
-        $targets = $this->resolveWorldResyncTargets($player, $world, $packet);
-        if ($targets === null) {
-            return true;
-        }
-
         $state->lastResyncServerTick = $tick;
         $this->syncState($player, $state, $packet->flags);
+        $targets = $this->resolveWorldResyncTargets($player, $world, $packet);
         [$blocks, $columns] = $targets;
         if ($blocks !== []) {
             $session = $player->getNetworkSession();
@@ -443,13 +429,13 @@ final class SouhiPacketHandler extends PacketHandler
     }
 
     /**
-     * @return array{list<Vector3>, list<array{int, int, Chunk}>}|null
+     * @return array{list<Vector3>, list<array{int, int, Chunk}>}
      */
     private function resolveWorldResyncTargets(
         Player $player,
         World $world,
         PlayerResyncPacket $packet
-    ): ?array {
+    ): array {
         $origin = $player->getPosition();
         $originChunkX = $origin->getFloorX() >> Chunk::COORD_BIT_SIZE;
         $originChunkZ = $origin->getFloorZ() >> Chunk::COORD_BIT_SIZE;
@@ -458,7 +444,8 @@ final class SouhiPacketHandler extends PacketHandler
             $positions[World::chunkHash($x, $z)] = [$x, $z];
         }
 
-        $blocks = [];
+        $blockCandidates = [];
+        $chunkCandidates = [];
         foreach ($packet->blockPositions as $block) {
             $x = $block->getX();
             $y = $block->getY();
@@ -467,19 +454,19 @@ final class SouhiPacketHandler extends PacketHandler
             if (!$world->isInWorld($x, $y, $z)
                 || $position->distanceSquared($origin) > self::MAX_BLOCK_RESYNC_DISTANCE_SQUARED
             ) {
-                return null;
+                continue;
             }
-            $blocks[World::blockHash($x, $y, $z)] = $position;
+            $blockCandidates[World::blockHash($x, $y, $z)] = $position;
             $chunkX = $x >> Chunk::COORD_BIT_SIZE;
             $chunkZ = $z >> Chunk::COORD_BIT_SIZE;
-            $positions[World::chunkHash($chunkX, $chunkZ)] = [$chunkX, $chunkZ];
-        }
-
-        if (count($positions) > PlayerResyncPacket::MAX_CHUNKS) {
-            return null;
+            $chunkCandidates[World::chunkHash($chunkX, $chunkZ)] = [$chunkX, $chunkZ];
         }
 
         $columns = [];
+        $validColumnHashes = [];
+        foreach (array_merge(array_values($positions), array_values($chunkCandidates)) as [$x, $z]) {
+            $positions[World::chunkHash($x, $z)] = [$x, $z];
+        }
         foreach ($positions as [$x, $z]) {
             $dx = $x - $originChunkX;
             $dz = $z - $originChunkZ;
@@ -487,15 +474,28 @@ final class SouhiPacketHandler extends PacketHandler
                 || $dx * $dx + $dz * $dz > self::MAX_CHUNK_RESYNC_DISTANCE ** 2
                 || $player->getUsedChunkStatus($x, $z) !== UsedChunkStatus::SENT
             ) {
-                return null;
+                continue;
             }
             $chunk = $world->getChunk($x, $z);
             if ($chunk === null) {
-                return null;
+                continue;
             }
             $columns[] = [$x, $z, $chunk];
+            $validColumnHashes[World::chunkHash($x, $z)] = true;
+            if (count($columns) >= PlayerResyncPacket::MAX_CHUNKS) {
+                break;
+            }
         }
 
+        $blocks = array_filter(
+            $blockCandidates,
+            static fn(Vector3 $block): bool => isset(
+                $validColumnHashes[World::chunkHash(
+                    $block->getFloorX() >> Chunk::COORD_BIT_SIZE,
+                    $block->getFloorZ() >> Chunk::COORD_BIT_SIZE
+                )]
+            )
+        );
         return [array_values($blocks), $columns];
     }
 

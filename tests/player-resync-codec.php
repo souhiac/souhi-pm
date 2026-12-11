@@ -10,8 +10,8 @@ use souhi\pm\packet\PlayerResyncPacket;
 require __DIR__ . '/bootstrap.php';
 
 $fixtures = [
-    '86fe0105000000', // State flags, epoch 0, no targets.
-    '86fe0118ac0201017fd804010326', // Epoch 300, block (-1,-64,300), chunk (-2,19).
+    'fe0305000000', // State flags, epoch 0, no targets.
+    'fe0318ac0201017fd804010326', // Epoch 300, block (-1,-64,300), chunk (-2,19).
 ];
 foreach ($fixtures as $fixture) {
     $packet = new PlayerResyncPacket();
@@ -23,7 +23,7 @@ foreach ($fixtures as $fixture) {
     }
 }
 
-foreach (['86fe01080011', '86fe0110000005'] as $fixture) {
+foreach (['fe03080011', 'fe0310000005'] as $fixture) {
     try {
         (new PlayerResyncPacket())->decode(new ByteBufferReader(hex2bin($fixture)));
         throw new RuntimeException('Accepted an oversized position list');
@@ -32,7 +32,7 @@ foreach (['86fe01080011', '86fe0110000005'] as $fixture) {
 }
 
 $packet = new PlayerResyncPacket();
-$packet->decode(new ByteBufferReader(hex2bin('86fe0108000000')));
+$packet->decode(new ByteBufferReader(hex2bin('fe0308000000')));
 if ($packet->hasValidPayload()) {
     throw new RuntimeException('Accepted a block resync with no block targets');
 }
