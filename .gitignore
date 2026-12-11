@@ -1,0 +1,9 @@
+/vendor/
+/bin/
+/work/
+/.claude/
+/build/souhi-pm.phar
+
+# PHP CS Fixer configuration
+/.php-cs-fixer.cache
+/.php-cs-fixer.php

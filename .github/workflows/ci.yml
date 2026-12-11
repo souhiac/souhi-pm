@@ -1,0 +1,33 @@
+name: SouhiPM CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: axolotl-pm/setup-php-action@1.0.0
+        with:
+          php-version: "8.4"
+          install-path: "./bin"
+          pm-version-major: 5
+
+      - name: Install Composer dependencies
+        run: composer install --prefer-dist --no-progress --no-interaction
+
+      - name: Check code style
+        run: composer csfixer-check
+
+      - name: Run PHPStan
+        run: composer analyze
+
+      - name: Build PHAR
+        run: composer build

@@ -1,0 +1,189 @@
+<?php
+
+declare(strict_types=1);
+
+use pmmp\encoding\ByteBufferReader;
+use pmmp\encoding\ByteBufferWriter;
+use pocketmine\inventory\ArmorInventory;
+use pocketmine\inventory\PlayerInventory;
+use pocketmine\inventory\PlayerOffHandInventory;
+use pocketmine\item\VanillaItems;
+use pocketmine\network\mcpe\handler\InGamePacketHandler;
+use pocketmine\network\mcpe\handler\PacketHandler;
+use pocketmine\network\mcpe\InventoryManager;
+use pocketmine\network\mcpe\NetworkSession;
+use pocketmine\network\mcpe\protocol\ClientboundPacket;
+use pocketmine\network\mcpe\protocol\PacketDecodeException;
+use pocketmine\network\mcpe\protocol\PacketPool;
+use pocketmine\player\Player;
+use pocketmine\world\World;
+use souhi\pm\packet\ActionPacket;
+use souhi\pm\packet\PlayerActionResultsPacket;
+use souhi\pm\packet\ProtocolInfo;
+use souhi\pm\session\SouhiSessionManager;
+use souhi\pm\state\ActionResultStatus;
+use souhi\pm\state\PlayerActionResult;
+
+require __DIR__ . '/bootstrap.php';
+
+function wire(object $packet): string
+{
+    $out = new ByteBufferWriter();
+    $packet->encode($out);
+    return bin2hex($out->getData());
+}
+
+$fixtures = [
+    [PlayerActionResultsPacket::class, 0x7F07, '87fe0102ac020103ad020100'],
+    [PlayerActionResultsPacket::class, 0x7F07, '87fe0101010000'],
+    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, '82fe01ac02010003'],
+    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, '82fe01ac0201011003'],
+    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, '82fe01ac0201021003' . bin2hex(pack('g*', 1, 2, 3))],
+    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, '82fe01ac02010303' . bin2hex(pack('g*', 1, 2, 3, 4, 5, 6))],
+    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, '82fe01ac0201040305100004' . bin2hex(pack('g*', 1, 2, 3, 4, 5, 6)) . '01'],
+    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, '82fe01ac0201050300' . bin2hex(pack('g*', 1, 2, 3))],
+    [ActionPacket::class, ProtocolInfo::ACTION_PACKET, '82fe01ac0201060a02f9ffffff0f8e0103e807'],
+];
+
+$pool = PacketPool::getInstance();
+foreach ($fixtures as [$class, $id, $fixture]) {
+    if ($id !== null && ($pool->getPacketById($id) !== null || $class::NETWORK_ID !== $id)) {
+        throw new RuntimeException('Unexpected packet ID for ' . $class);
+    }
+    $packet = new $class();
+    $reader = new ByteBufferReader(hex2bin($fixture));
+    $packet->decode($reader);
+    if ($reader->getUnreadLength() !== 0 || wire($packet) !== $fixture) {
+        throw new RuntimeException('Unexpected wire format for ' . $class);
+    }
+}
+
+foreach (['87fe018101', '87fe0101010004'] as $fixture) {
+    try {
+        (new PlayerActionResultsPacket())->decode(new ByteBufferReader(hex2bin($fixture)));
+        throw new RuntimeException('Accepted an invalid action results batch: ' . $fixture);
+    } catch (PacketDecodeException) {
+    }
+}
+
+// The fixture initializes native inventories without starting a server or a network session.
+final class ListenerFixturePlayer extends Player
+{
+    public World $fixtureWorld;
+
+    public function getWorld(): World
+    {
+        return $this->fixtureWorld;
+    }
+
+    public function __destruct() {}
+}
+
+$player = (new ReflectionClass(ListenerFixturePlayer::class))->newInstanceWithoutConstructor();
+foreach ([
+    'inventory' => new PlayerInventory($player),
+    'armorInventory' => new ArmorInventory($player),
+    'offHandInventory' => new PlayerOffHandInventory($player),
+] as $property => $inventory) {
+    (new ReflectionProperty(Player::class, $property))->setValue($player, $inventory);
+}
+
+$player->fixtureWorld = (new ReflectionClass(World::class))->newInstanceWithoutConstructor();
+$inventory = $player->getInventory();
+echo "Backend action codecs passed\n";
+
+final class PublicationFixtureInventoryManager extends InventoryManager
+{
+    public ?Closure $onFlush = null;
+    public int $flushes = 0;
+
+    public function __construct() {}
+
+    public function flushPendingUpdates(): void
+    {
+        ++$this->flushes;
+        $change = $this->onFlush;
+        $this->onFlush = null;
+        $change?->__invoke();
+    }
+
+}
+
+final class PublicationFixtureNetworkSession extends NetworkSession
+{
+    public ?Closure $onPublication = null;
+    /** @var list<array{int, ClientboundPacket}> */
+    public array $sent = [];
+
+    public function __construct(
+        private PublicationFixtureInventoryManager $manager,
+        private InGamePacketHandler $activeHandler,
+        private Player $fixturePlayer
+    ) {}
+
+    public function getInvManager(): ?InventoryManager
+    {
+        return $this->manager;
+    }
+
+    public function getHandler(): ?PacketHandler
+    {
+        return $this->activeHandler;
+    }
+
+    public function getPlayer(): ?Player
+    {
+        return $this->fixturePlayer;
+    }
+
+    public function sendDataPacket(ClientboundPacket $packet, bool $immediate = false): bool
+    {
+        $change = $this->onPublication;
+        $this->onPublication = null;
+        $change?->__invoke();
+        $this->sent[] = [$this->manager->flushes, clone $packet];
+        return true;
+    }
+}
+
+$manager = new PublicationFixtureInventoryManager();
+$activeHandler = (new ReflectionClass(InGamePacketHandler::class))->newInstanceWithoutConstructor();
+$network = new PublicationFixtureNetworkSession($manager, $activeHandler, $player);
+(new ReflectionProperty(Player::class, 'networkSession'))->setValue($player, $network);
+$sessions = new SouhiSessionManager();
+$sessions->onJoin($player);
+$session = $sessions->get($network) ?? throw new RuntimeException('Missing Souhi session');
+$state = $session;
+$state->results[] = new PlayerActionResult(12, 0, ActionResultStatus::APPLIED);
+$state->results[] = new PlayerActionResult(13, 1, ActionResultStatus::STALE);
+$publish = new ReflectionMethod($session, 'publishTick');
+
+$manager->onFlush = static fn() => $inventory->setItem(1, VanillaItems::PAPER());
+$publish->invoke($session);
+if (count($network->sent) !== 1
+    || $network->sent[0][0] !== 1
+    || !$network->sent[0][1] instanceof PlayerActionResultsPacket
+    || array_map(static fn(PlayerActionResult $result): int => $result->actionId, $network->sent[0][1]->results) !== [12, 13]
+    || $state->results !== []
+) {
+    throw new RuntimeException('Action result batch was not published in order');
+}
+
+$publish->invoke($session);
+if (count($network->sent) !== 1 || $manager->flushes !== 1) {
+    throw new RuntimeException('An idle tick produced a redundant action result batch');
+}
+
+$state->results[] = new PlayerActionResult(14, 1, ActionResultStatus::PROCESSED);
+$network->onPublication = static fn() => $inventory->setItem(3, VanillaItems::PAPER());
+$publish->invoke($session);
+if (count($network->sent) !== 2
+    || !$network->sent[1][1] instanceof PlayerActionResultsPacket
+    || $network->sent[1][1]->results[0]->actionId !== 14
+    || $state->results !== []
+) {
+    throw new RuntimeException('The latest action result was not published after native inventory updates');
+}
+$sessions->onQuit($player);
+
+echo "Reentrant inventory publication and batched action result fixtures passed\n";
