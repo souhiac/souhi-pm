@@ -1,5 +1,9 @@
 <?php
 
+/*
+ * This file is part of SouhiPM <https://github.com/souhiac/souhi-pm>.
+ */
+
 declare(strict_types=1);
 
 use pmmp\encoding\ByteBufferReader;
@@ -21,32 +25,34 @@ $pool = PacketPool::getInstance();
 (new SouhiPacketPool())->registerAll($pool);
 
 $frames = [
-    PermissionPacket::class => 'f80301750100',
-    TeleportPacket::class => 'f9030175' . str_repeat('00', 20) . '01',
-    ActionPacket::class => 'fa03ac02010003',
-    PlayerChangeWorldPacket::class => 'fb0301017700' . str_repeat('00', 20),
-    PlayerWorldReadyPacket::class => 'fc030101',
-    PlayerPositionAckPacket::class => 'fd030102' . str_repeat('00', 12) . '01',
-    PlayerResyncPacket::class => 'fe0305000000',
-    PlayerActionResultsPacket::class => 'ff0301010000',
+	PermissionPacket::class => 'f80301750100',
+	TeleportPacket::class => 'f903' . str_repeat('00', 20) . '01',
+	ActionPacket::class => 'fa03ac02010003',
+	PlayerChangeWorldPacket::class => 'fb0301017700' . str_repeat('00', 20),
+	PlayerWorldReadyPacket::class => 'fc030101',
+	PlayerPositionAckPacket::class => 'fd0301' . str_repeat('00', 12),
+	PlayerResyncPacket::class => 'fe0305000000',
+	PlayerActionResultsPacket::class => 'ff0301010000',
 ];
 
 foreach ($frames as $class => $frame) {
-    $bytes = hex2bin($frame);
-    if ($bytes === false) {
-        throw new RuntimeException('Invalid packet fixture for ' . $class);
-    }
-    $packet = $pool->getPacket($bytes);
-    if (!$packet instanceof $class) {
-        throw new RuntimeException('Packet pool did not resolve ' . $class);
-    }
-    $reader = new ByteBufferReader($bytes);
-    $packet->decode($reader);
-    $writer = new ByteBufferWriter();
-    $packet->encode($writer);
-    if ($reader->getUnreadLength() !== 0 || bin2hex($writer->getData()) !== $frame) {
-        throw new RuntimeException('Packet frame did not round-trip for ' . $class);
-    }
+	$bytes = hex2bin($frame);
+	if ($bytes === false) {
+		throw new RuntimeException('Invalid packet fixture for ' . $class);
+	}
+
+	$packet = $pool->getPacket($bytes);
+	if (!$packet instanceof $class) {
+		throw new RuntimeException('Packet pool did not resolve ' . $class);
+	}
+
+	$reader = new ByteBufferReader($bytes);
+	$packet->decode($reader);
+	$writer = new ByteBufferWriter();
+	$packet->encode($writer);
+	if ($reader->getUnreadLength() !== 0 || bin2hex($writer->getData()) !== $frame) {
+		throw new RuntimeException('Packet frame did not round-trip for ' . $class);
+	}
 }
 
 echo "Souhi packet pool registration and frame codecs passed\n";

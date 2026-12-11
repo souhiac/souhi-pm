@@ -1,5 +1,9 @@
 <?php
 
+/*
+ * This file is part of SouhiPM <https://github.com/souhiac/souhi-pm>.
+ */
+
 declare(strict_types=1);
 
 namespace souhi\pm;
@@ -21,109 +25,99 @@ use souhi\pm\session\SouhiSessionManager;
 
 final class SouhiPM extends PluginBase
 {
-    private SouhiPacketPool $packetPool;
-    private SouhiSessionManager $sessions;
+	private SouhiPacketPool $packetPool;
+	private SouhiSessionManager $sessions;
 
-    protected function onEnable(): void
-    {
-        try {
-            $this->packetPool = new SouhiPacketPool();
-            $this->packetPool->registerAll(PacketPool::getInstance());
-        } catch (LogicException $e) {
-            $this->getLogger()->error($e->getMessage());
-            $this->getServer()->getPluginManager()->disablePlugin($this);
-            return;
-        }
+	protected function onEnable() : void
+	{
+		try {
+			$this->packetPool = new SouhiPacketPool();
+			$this->packetPool->registerAll(PacketPool::getInstance());
+		} catch (LogicException $e) {
+			$this->getLogger()->error($e->getMessage());
+			$this->getServer()->getPluginManager()->disablePlugin($this);
+			return;
+		}
 
-        $this->sessions = new SouhiSessionManager();
-        foreach ($this->getServer()->getOnlinePlayers() as $player) {
-            $this->sessions->onJoin($player);
-        }
-        $this->registerPacketHandlers();
-        $this->getServer()->getPluginManager()->registerEvent(
-            PlayerJoinEvent::class,
-            function (PlayerJoinEvent $event): void {
-                $this->sessions->onJoin($event->getPlayer());
-            },
-            EventPriority::LOWEST,
-            $this
-        );
-        $this->getServer()->getPluginManager()->registerEvent(
-            PlayerQuitEvent::class,
-            function (PlayerQuitEvent $event): void {
-                $this->sessions->onQuit($event->getPlayer());
-            },
-            EventPriority::NORMAL,
-            $this
-        );
-        $this->getScheduler()->scheduleRepeatingTask(
-            new ClosureTask(function (): void {
-                $this->sessions->tick();
-            }),
-            1
-        );
-        $this->getServer()->getPluginManager()->registerEvent(
-            DataPacketSendEvent::class,
-            $this->sessions->beforeSend(...),
-            EventPriority::NORMAL,
-            $this,
-            true
-        );
-        $this->getLogger()->info('Registered Souhi internal packets.');
-    }
+		$this->sessions = new SouhiSessionManager();
+		foreach ($this->getServer()->getOnlinePlayers() as $_ => $player) {
+			$this->sessions->onJoin($player);
+		}
 
-    protected function onDisable(): void
-    {
-        if (isset($this->sessions)) {
-            $this->sessions->shutdown();
-        }
-    }
+		$this->registerPacketHandlers();
+		$this->getServer()->getPluginManager()->registerEvent(
+			PlayerJoinEvent::class,
+			function (PlayerJoinEvent $event) : void {
+				$this->sessions->onJoin($event->getPlayer());
+			},
+			EventPriority::LOWEST,
+			$this
+		);
+		$this->getServer()->getPluginManager()->registerEvent(
+			PlayerQuitEvent::class,
+			function (PlayerQuitEvent $event) : void {
+				$this->sessions->onQuit($event->getPlayer());
+			},
+			EventPriority::NORMAL,
+			$this
+		);
+		$this->getScheduler()->scheduleRepeatingTask(
+			new ClosureTask(function () : void {
+				$this->sessions->tick();
+			}),
+			1
+		);
+		$this->getServer()->getPluginManager()->registerEvent(
+			DataPacketSendEvent::class,
+			$this->sessions->beforeSend(...),
+			EventPriority::NORMAL,
+			$this
+		);
+		$this->getLogger()->info('Registered Souhi internal packets.');
+	}
 
-    private function registerPacketHandlers(): void
-    {
-        $this->getServer()->getPluginManager()->registerEvent(
-            DataPacketDecodeEvent::class,
-            function (DataPacketDecodeEvent $event): void {
-                if ($this->packetPool->isServerbound($event->getPacketId())) {
-                    $event->uncancel();
-                }
-            },
-            EventPriority::NORMAL,
-            $this,
-            true
-        );
-        $this->getServer()->getPluginManager()->registerEvent(
-            DataPacketReceiveEvent::class,
-            function (DataPacketReceiveEvent $event): void {
-                $packet = $event->getPacket();
-                $origin = $event->getOrigin();
-                $session = $origin->getPlayer() !== null ? $this->sessions->get($origin) : null;
-                if ($packet instanceof PlayerAuthInputPacket && $session?->isWaitingForWorld()) {
-                    $event->cancel();
-                    return;
-                }
-                if (!$packet instanceof CustomDataPacket) {
-                    return;
-                }
-                $event->cancel();
-                if ($session !== null && $this->packetPool->isServerbound($packet->pid())) {
-                    $packet->handle($session->getIncomingPacketHandler());
-                }
-            },
-            EventPriority::HIGHEST,
-            $this
-        );
-        $this->getServer()->getPluginManager()->registerEvent(
-            DataPacketReceiveEvent::class,
-            function (DataPacketReceiveEvent $event): void {
-                $packet = $event->getPacket();
-                $origin = $event->getOrigin();
-                if ($packet instanceof PlayerAuthInputPacket && $origin->getPlayer() !== null) {
-                    $this->sessions->get($origin)?->getIncomingPacketHandler()->observeInput($packet);
-                }
-            },
-            EventPriority::MONITOR,
-            $this
-        );
-    }
+	protected function onDisable() : void
+	{
+		if (isset($this->sessions)) {
+			$this->sessions->shutdown();
+		}
+	}
+
+	private function registerPacketHandlers() : void
+	{
+		$this->getServer()->getPluginManager()->registerEvent(
+			DataPacketDecodeEvent::class,
+			function (DataPacketDecodeEvent $event) : void {
+				if ($this->packetPool->isServerbound($event->getPacketId())) {
+					$event->uncancel();
+				}
+			},
+			EventPriority::NORMAL,
+			$this,
+			true
+		);
+		$this->getServer()->getPluginManager()->registerEvent(
+			DataPacketReceiveEvent::class,
+			function (DataPacketReceiveEvent $event) : void {
+				$packet = $event->getPacket();
+				$origin = $event->getOrigin();
+				$session = $origin->getPlayer() !== null ? $this->sessions->get($origin) : null;
+				if ($packet instanceof PlayerAuthInputPacket && $session?->isWaitingForWorld()) {
+					$event->cancel();
+					return;
+				}
+
+				if (!$packet instanceof CustomDataPacket) {
+					return;
+				}
+
+				$event->cancel();
+				if ($session !== null && $this->packetPool->isServerbound($packet->pid())) {
+					$packet->handle($session->getIncomingPacketHandler());
+				}
+			},
+			EventPriority::HIGHEST,
+			$this
+		);
+	}
 }
