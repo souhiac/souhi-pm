@@ -2,6 +2,7 @@
   "name": "souhiac/souhi-pm",
   "description": "PocketMine backend for Souhi player actions, permissions, world transitions and state synchronization",
   "type": "project",
+  "license": "GPL-3.0-or-later",
   "require": {
     "php": "^8.1",
     "axolotl-pm/pocketmine-mp": "^5.51"

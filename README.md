@@ -174,6 +174,10 @@ The dashboard reports scheduler TPS as a rolling estimate based on observed Wate
 - Fixture tests do not emulate a complete Bedrock client. Visual transitions, real chunk acknowledgments, and live gameplay scenarios still need in-game validation.
 - PocketMine's native API cannot identify which plugin set the prediction flag to `true`; SouhiPM restores the previous value and respects a plugin that explicitly changes it during a transition.
 
+## License
+
+SouhiPM is licensed under the GNU General Public License, version 3 or later. See [LICENSE](LICENSE) for the full text.
+
 ## Code layout
 
 ```text
