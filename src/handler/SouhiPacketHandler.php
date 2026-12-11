@@ -45,14 +45,11 @@ use souhi\pm\session\SouhiSession;
 use souhi\pm\state\ActionResultStatus;
 use souhi\pm\state\PlayerActionResult;
 use souhi\pm\state\PlayerWorldState;
-use function array_filter;
-use function array_merge;
 use function array_values;
 use function count;
 
 final class SouhiPacketHandler extends PacketHandler
 {
-	private const RESYNC_COOLDOWN_TICKS = 10;
 	private const MAX_BLOCK_RESYNC_DISTANCE_SQUARED = 64 ** 2;
 	private const MAX_CHUNK_RESYNC_DISTANCE = 4;
 	private const SURVIVAL_REACH = 7;
@@ -397,58 +394,17 @@ final class SouhiPacketHandler extends PacketHandler
 		}
 
 		$state = $this->worldState;
-		$tick = $player->getServer()->getTick();
 		if ($state->world !== $player->getWorld()
 			|| $state->transitionId !== $packet->transitionId
 		) {
 			return true;
 		}
 
-		$transitioning = $state->transitionDeadlineNanos !== null;
 		$flags = $packet->flags;
-		if ($transitioning) {
-			// Inventory synchronization is independent of the world barrier. In particular, the
-			// client can finish initializing before it acknowledges the new world; don't lose its
-			// request for the authoritative inventory while waiting for that acknowledgment.
-			$flags &= PlayerResyncPacket::INVENTORY;
-			if ($flags === 0) {
-				return true;
-			}
-		}
-
-		$inventoryFlags = $flags & (PlayerResyncPacket::INVENTORY
-			| PlayerResyncPacket::ATTRIBUTES
-			| PlayerResyncPacket::PLAYER_STATE);
-		$chunkFlags = $flags & PlayerResyncPacket::CHUNKS;
-		if ($inventoryFlags !== 0
-			&& $state->lastInventoryResyncServerTick !== null
-			&& $tick - $state->lastInventoryResyncServerTick < self::RESYNC_COOLDOWN_TICKS
-		) {
-			$flags &= ~(PlayerResyncPacket::INVENTORY
-				| PlayerResyncPacket::ATTRIBUTES
-				| PlayerResyncPacket::PLAYER_STATE);
-		}
-		if ($chunkFlags !== 0
-			&& $state->lastWorldResyncServerTick !== null
-			&& $tick - $state->lastWorldResyncServerTick < self::RESYNC_COOLDOWN_TICKS
-		) {
-			$flags &= ~PlayerResyncPacket::CHUNKS;
-		}
-		if ($flags === 0) {
-			return true;
-		}
 
 		$world = $state->world;
-		if ($inventoryFlags !== 0 && ($flags & ($inventoryFlags)) !== 0) {
-			$state->lastInventoryResyncServerTick = $tick;
-		}
-		if (($flags & PlayerResyncPacket::CHUNKS) !== 0) {
-			$state->lastWorldResyncServerTick = $tick;
-		}
+
 		$this->syncState($player, $state, $flags);
-		if ($transitioning) {
-			return true;
-		}
 		if (($flags & (PlayerResyncPacket::BLOCKS | PlayerResyncPacket::CHUNKS)) === 0) {
 			return true;
 		}
@@ -464,7 +420,7 @@ final class SouhiPacketHandler extends PacketHandler
 
 			$nearbyBlocks = [];
 			foreach ($blocks as $_ => $block) {
-				foreach ([$block, ...$block->sidesArray()] as $nearbyBlock) {
+				foreach ([$block, ...$block->sidesArray()] as $_ => $nearbyBlock) {
 					$x = $nearbyBlock->getFloorX();
 					$y = $nearbyBlock->getFloorY();
 					$z = $nearbyBlock->getFloorZ();

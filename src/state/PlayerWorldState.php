@@ -21,8 +21,6 @@ final class PlayerWorldState
 	public ?int $lastSnapshotServerTick = null;
 	public ?Vector3 $lastSnapshotPosition = null;
 	public bool $forceSnapshot = false;
-	public ?int $lastInventoryResyncServerTick = null;
-	public ?int $lastWorldResyncServerTick = null;
 
 	public function __construct(
 		public World $world,
