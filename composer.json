@@ -1,6 +1,6 @@
 {
   "name": "souhiac/souhi-pm",
-  "description": "PocketMine backend for synchronizing player data from Souhi",
+  "description": "PocketMine backend for Souhi player actions, permissions, world transitions and state synchronization",
   "type": "project",
   "require": {
     "php": "^8.1",

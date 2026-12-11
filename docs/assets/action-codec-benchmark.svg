@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="460" viewBox="0 0 960 460" role="img" aria-labelledby="title desc">
+  <title id="title">Temps médian et p95 des codecs de payload Action</title>
+  <desc id="desc">Microbenchmark d’allers-retours d’encodage et décodage des payloads typés, en microsecondes. Médiane et p95 de 31 moyennes de lots de 2000 itérations.</desc>
+  <rect x="1" y="1" width="958" height="458" rx="22" fill="#10172b" stroke="#344766" stroke-width="2"/>
+  <text x="34" y="43" fill="#f2f5ff" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="20" font-weight="700">Codec des payloads Action</text>
+  <text x="34" y="68" fill="#9bacc6" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12">Aller-retour encode + decode · temps par payload · échelle linéaire</text>
+
+  <circle cx="635" cy="42" r="6" fill="#6ce4d1"/>
+  <text x="649" y="46" fill="#c8d6e8" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12">Médiane</text>
+  <path d="M741 35L748 42L741 49L734 42Z" fill="#b9a7ff"/>
+  <text x="758" y="46" fill="#c8d6e8" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12">p95 des lots</text>
+
+  <g stroke="#283750" stroke-width="1">
+    <path d="M230 93V380"/><path d="M360 93V380"/><path d="M490 93V380"/><path d="M620 93V380"/><path d="M750 93V380"/>
+  </g>
+  <g fill="#8093af" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" text-anchor="middle">
+    <text x="230" y="402">0</text><text x="360" y="402">0,4</text><text x="490" y="402">0,8</text><text x="620" y="402">1,2</text><text x="750" y="402">1,6 µs</text>
+  </g>
+  <path d="M230 380H750" stroke="#536782" stroke-width="1.5"/>
+
+  <path d="M314 120L348 164L434 208L490 252L648 296L415 340" fill="none" stroke="#6ce4d1" stroke-opacity=".72" stroke-width="2.5"/>
+  <path d="M316 120L365 164L457 208L530 252L708 296L461 340" fill="none" stroke="#b9a7ff" stroke-opacity=".75" stroke-width="2.5"/>
+
+  <g fill="#c8d6e8" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13">
+    <text x="34" y="124">Hotbar</text>
+    <text x="34" y="168">Attaque</text>
+    <text x="34" y="212">Interaction entité</text>
+    <text x="34" y="256">Usage objet</text>
+    <text x="34" y="300">Interaction bloc</text>
+    <text x="34" y="344">Relâchement objet</text>
+  </g>
+
+  <g fill="#6ce4d1" stroke="#10172b" stroke-width="2">
+    <circle cx="314" cy="120" r="6"/><circle cx="348" cy="164" r="6"/><circle cx="434" cy="208" r="6"/><circle cx="490" cy="252" r="6"/><circle cx="648" cy="296" r="6"/><circle cx="415" cy="340" r="6"/>
+  </g>
+  <g fill="#b9a7ff" stroke="#10172b" stroke-width="2">
+    <path d="M316 112L324 120L316 128L308 120Z"/><path d="M365 156L373 164L365 172L357 164Z"/><path d="M457 200L465 208L457 216L449 208Z"/><path d="M530 244L538 252L530 260L522 252Z"/><path d="M708 288L716 296L708 304L700 296Z"/><path d="M461 332L469 340L461 348L453 340Z"/>
+  </g>
+
+  <g fill="#dce7f7" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11">
+    <text x="773" y="124">0,258 / 0,266</text>
+    <text x="773" y="168">0,363 / 0,415</text>
+    <text x="773" y="212">0,629 / 0,697</text>
+    <text x="773" y="256">0,799 / 0,922</text>
+    <text x="773" y="300">1,287 / 1,472</text>
+    <text x="773" y="344">0,570 / 0,710</text>
+  </g>
+
+  <text x="34" y="435" fill="#8296b2" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11">Windows · PHP 8.5.12 CLI · 31 lots de 2 000 · p95 calculé sur les moyennes de lots, pas sur des paquets réseau</text>
+</svg>

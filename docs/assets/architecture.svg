@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="330" viewBox="0 0 1040 330" role="img" aria-labelledby="title desc">
+  <title id="title">Architecture de SouhiPM</title>
+  <desc id="desc">Le client Bedrock communique en paquets natifs avec Waterdog et Souhi. Waterdog valide puis échange des paquets internes avec PocketMine et SouhiPM.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#10172b"/>
+      <stop offset="1" stop-color="#172641"/>
+    </linearGradient>
+    <linearGradient id="proxy" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6957ff"/>
+      <stop offset="1" stop-color="#4637c9"/>
+    </linearGradient>
+    <linearGradient id="backend" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16b8a6"/>
+      <stop offset="1" stop-color="#087f83"/>
+    </linearGradient>
+    <marker id="arrow-violet" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#9a8cff"/></marker>
+    <marker id="arrow-mint" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#6ce4d1"/></marker>
+    <marker id="arrow-gray" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#96a7bf"/></marker>
+  </defs>
+  <rect x="1" y="1" width="1038" height="328" rx="24" fill="url(#bg)" stroke="#344766" stroke-width="2"/>
+
+  <text x="38" y="48" fill="#f2f5ff" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="21" font-weight="700">Un protocole interne entre validation proxy et état PocketMine</text>
+  <text x="38" y="75" fill="#9bacc6" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13">Le client ne voit que des paquets Bedrock natifs. Les paquets Souhi restent côté serveur.</text>
+
+  <rect x="42" y="126" width="208" height="108" rx="18" fill="#202e48" stroke="#52647f"/>
+  <circle cx="78" cy="164" r="17" fill="#4b6588"/>
+  <path d="M70 164h16M78 156v16" stroke="#e5edff" stroke-width="2.5" stroke-linecap="round"/>
+  <text x="105" y="160" fill="#f2f5ff" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Client Bedrock</text>
+  <text x="64" y="197" fill="#afbdd2" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12">Mouvement · inventaire</text>
+  <text x="64" y="216" fill="#afbdd2" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12">interactions · chunks</text>
+
+  <rect x="397" y="112" width="248" height="136" rx="20" fill="url(#proxy)"/>
+  <text x="521" y="153" text-anchor="middle" fill="#fff" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="20" font-weight="700">Waterdog + Souhi</text>
+  <text x="521" y="180" text-anchor="middle" fill="#e6e2ff" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13">Réseau Bedrock · validation anticheat</text>
+  <text x="521" y="202" text-anchor="middle" fill="#e6e2ff" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13">routage · transitions de monde</text>
+
+  <rect x="792" y="126" width="208" height="108" rx="18" fill="url(#backend)"/>
+  <text x="896" y="160" text-anchor="middle" fill="#fff" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="18" font-weight="700">PocketMine</text>
+  <text x="896" y="184" text-anchor="middle" fill="#ddfffb" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="600">+ SouhiPM</text>
+  <text x="896" y="210" text-anchor="middle" fill="#d3f8f2" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12">État et gameplay natifs</text>
+
+  <path d="M252 162H385" fill="none" stroke="#96a7bf" stroke-width="3" marker-end="url(#arrow-gray)"/>
+  <path d="M385 207H252" fill="none" stroke="#96a7bf" stroke-width="3" marker-end="url(#arrow-gray)"/>
+  <text x="319" y="148" text-anchor="middle" fill="#c4d0e2" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11">Bedrock natif</text>
+
+  <path d="M647 161H780" fill="none" stroke="#9a8cff" stroke-width="3" marker-end="url(#arrow-violet)"/>
+  <path d="M780 207H647" fill="none" stroke="#6ce4d1" stroke-width="3" marker-end="url(#arrow-mint)"/>
+  <text x="713" y="145" text-anchor="middle" fill="#c5bcff" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11">Actions · resync</text>
+  <text x="713" y="226" text-anchor="middle" fill="#a6f2e7" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11">Résultats · permissions</text>
+
+  <text x="42" y="286" fill="#8fa2be" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12">Paquets internes : ID réservés 0x7F00–0x7F07 · direction typée · version proxy/backend assortie</text>
+</svg>
