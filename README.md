@@ -2,9 +2,9 @@
 
 # SouhiPM
 
-**The PocketMine-MP backend for the Souhi network.**
+**PocketMine-MP backend integration for the Souhi Bedrock anticheat proxy.**
 
-Player actions, permissions, world transitions, and resynchronization travel between Waterdog and PocketMine through dedicated internal packets.
+SouhiPM receives validated actions from Waterdog, dispatches them through PocketMine's native game handlers, and synchronizes authoritative state back to the proxy.
 
 [![CI](https://github.com/souhiac/souhi-pm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/souhiac/souhi-pm/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/souhiac/souhi-pm?display_name=tag&color=7c5cff)](https://github.com/souhiac/souhi-pm/releases)
@@ -17,13 +17,11 @@ Player actions, permissions, world transitions, and resynchronization travel bet
 
 </div>
 
-## Role
-
-SouhiPM runs on each PocketMine backend. It receives internal packets that the Souhi proxy has validated, then lets PocketMine execute game behavior using its authoritative state: inventories, entities, worlds, and permissions.
-
-The proxy remains responsible for client traffic and anticheat. Souhi packets stay between the proxy and PocketMine: the proxy consumes them instead of forwarding them to the client, and rejects attempts to inject them from the client. Both sides must use compatible Souhi versions.
-
 ## Overview
+
+Install SouhiPM on each PocketMine backend connected to a Souhi-enabled Waterdog proxy. The plugin handles internal actions, permissions, world transitions, and targeted resynchronization while leaving game outcomes to PocketMine's authoritative world and inventory state.
+
+The proxy validates client traffic and runs the anticheat. Internal Souhi packets are exchanged only between proxy and backend; the proxy consumes them and rejects client-injected copies. Keep the proxy and backend on compatible Souhi versions.
 
 ```mermaid
 flowchart LR
@@ -33,7 +31,7 @@ flowchart LR
     W -. consumes internal packets .-> C
 ```
 
-### One action, native processing
+### Action processing
 
 ```mermaid
 sequenceDiagram
@@ -66,7 +64,7 @@ Souhi packet IDs use the free `0x1F8–0x1FF` range in PocketMine's 512-entry po
 | Backend → proxy | `PlayerActionResultsPacket` | Returns ordered and batched action results |
 | Backend ↔ proxy | `PlayerWorldReadyPacket` | Requests readiness and confirms the active transition |
 
-`ActionPacket` groups six payload types into one packet. Each action carries a monotonic ID and the world transition ID; item actions also carry `MAINHAND` or `OFFHAND`. Starting with Bedrock 1.26.70, the session announces `offhand_parity`, and PocketMine applies item use to the corresponding inventory. Results distinguish `APPLIED`, `REJECTED`, `STALE`, and `PROCESSED`; `PROCESSED` means a handler processed the action, not necessarily that the game accepted it.
+`ActionPacket` groups six payload types into one packet. Each action carries a monotonic ID and the world transition ID; item actions also carry `MAINHAND` or `OFFHAND`. For Bedrock 1.26.70 and later, Souhi forwards the selected hand to PocketMine's native transaction handlers. PocketMine remains responsible for advertising and supporting its experiments. Results distinguish `APPLIED`, `REJECTED`, `STALE`, and `PROCESSED`; `PROCESSED` means a handler processed the action, not necessarily that the game accepted it.
 
 ## World transitions and resynchronization
 
@@ -115,7 +113,7 @@ php tests/player-resync-codec.php "phar:///path/to/PocketMine-MP.phar/vendor/aut
 
 See [`docs/BUILD.md`](docs/BUILD.md) for CI and release workflows. CI checks formatting, PHPStan, fixtures, and PHAR generation. A release tag must match the `version` in `plugin.yml`.
 
-## Configuration and commands
+## Configuration
 
 Edit `plugins/souhi/config.yml`. Enable debug logging with:
 
@@ -124,9 +122,11 @@ souhi:
   debug: true
 ```
 
-Hosted proxies can send privacy-safe player snapshots to the Souhi dashboard. The hosting agent provides `SOUHI_TELEMETRY_URL`, `SOUHI_TELEMETRY_PROXY_ID`, and the proxy-specific `SOUHI_TELEMETRY_TOKEN` environment variables. Standalone installations can set these values under `telemetry` in `config.yml`. Snapshots are sent every 15 seconds by default, configurable from 10 to 60 seconds.
+Dashboard telemetry is optional. Hosted proxies receive `SOUHI_TELEMETRY_URL`, `SOUHI_TELEMETRY_PROXY_ID`, and a proxy-specific `SOUHI_TELEMETRY_TOKEN` from the hosting agent. Standalone installations can configure the same values under `telemetry` in `config.yml`. The default reporting interval is 15 seconds and can be set from 10 to 60 seconds.
 
-Snapshots include online player UUID, name, current backend, measured ping, Bedrock protocol, device type, connection time, and a small skin-face PNG. Souhi staff are identified through Souhi staff permissions; their proxy connections, disconnections, and backend transfers are queued and retried with snapshots. Player IP addresses are never sent. The dashboard token is separate from Transport-WD's backend secret. If telemetry is unavailable, the plugin retries automatically without blocking player traffic.
+Snapshots include online player UUID, name, current backend, measured ping, Bedrock protocol, device type, connection time, and a small skin-face PNG. Staff activity is queued and retried with snapshots. Player IP addresses are never sent; the dashboard token is separate from Transport-WD's backend secret. Telemetry delivery is asynchronous and does not block player traffic.
+
+## Commands
 
 | Command | Purpose |
 | --- | --- |
@@ -144,9 +144,8 @@ Snapshots include online player UUID, name, current backend, measured ping, Bedr
 - [Simulation notes](SIMULATION.md): movement model, trace workflow, and client-validation questions.
 - [Remaining-work audit](docs/remaining-work.md): source-checked fixes and open work.
 - [Code style](docs/code-style.md): formatting and Java conventions.
-- [Agent instructions](agent.md): architecture boundaries and protocol invariants for contributors.
 
-## Java formatting
+## Formatting
 
 Run the repository formatter before committing and its check mode during validation:
 
@@ -155,19 +154,17 @@ scripts\format.bat
 scripts\format.bat -Check
 ```
 
-The project uses Google Java Format through the checked-in script.
+The checked-in script applies Google Java Format.
 
-## Cloudburst types
+## Implementation notes
 
-The plugin uses Cloudburst's Java 21-compatible API for vanilla `BlockType`, `BlockState`, and `ItemType` handles. Bedrock protocol palettes remain authoritative for runtime IDs and state properties. Versioned Bedrock data supplies hardness and other values missing from the compatible API. Cloudburst's current server implementation targets Java 25 and is not bundled into this Java 21 Waterdog plugin.
+SouhiPM uses Cloudburst's Java 21-compatible API for vanilla `BlockType`, `BlockState`, and `ItemType` handles. Bedrock protocol palettes remain authoritative for runtime IDs and state properties. Versioned Bedrock data supplies hardness and other values missing from the compatible API. The current Cloudburst server implementation targets Java 25 and is not bundled with this Java 21 Waterdog plugin.
 
-## Proxy dashboard telemetry
+### Dashboard metrics
 
-When `SOUHI_TELEMETRY_URL`, `SOUHI_TELEMETRY_PROXY_ID`, and `SOUHI_TELEMETRY_TOKEN` are provided by the host, Souhi sends an initial snapshot and refreshes it at `telemetry.interval_seconds` (15 seconds by default). Delivery is asynchronous and retries on a later snapshot after failures.
+Telemetry collectors report online player snapshots, JVM and scheduler measurements, anticheat timings, and flag counts. HTTP delivery is handled by `dev.souhi.telemetry.transport`; skin images include only the front head and hat layer. Staff are identified by the `souhi.command` permission.
 
-Telemetry is organized under `dev.souhi.telemetry`: collectors provide online player snapshots, JVM and scheduler measurements, existing anticheat timings, and flag counts; `transport` handles HTTP delivery; `skin` encodes only the front head and hat layer as a small PNG; `event` queues staff activity. Staff are identified by the single `souhi.command` permission.
-
-The dashboard reports scheduler TPS as a rolling estimate based on observed Waterdog scheduler intervals. Timings are cumulative since plugin startup and include calls, average, total, maximum duration, calls slower than 50 ms, and parent-child ratios. Packet handling, packet/event/raw checks, player tick work, and movement simulation expose nested subtimings. These measurements are not percentile latency measurements. Player flag rankings are grouped by check/variant and category.
+The dashboard reports scheduler TPS as a rolling estimate based on observed Waterdog scheduler intervals. Timings are cumulative since startup and include call count, average, total and maximum duration, calls slower than 50 ms, and parent-child ratios. Packet handling, checks, player tick work, and movement simulation expose nested timings. These are aggregate measurements, not percentile latency measurements. Player flag rankings are grouped by check, variant, and category.
 
 ## Compatibility and known limitations
 

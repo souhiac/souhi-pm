@@ -17,9 +17,9 @@
   },
   "scripts": {
     "build": "@php -dphar.readonly=0 build/compiler.php",
-    "csfixer": "@php vendor/bin/php-cs-fixer fix --config=.php-cs-fixer.dist.php --path-mode=intersection src tests build",
-    "csfixer-check": "@php vendor/bin/php-cs-fixer fix --config=.php-cs-fixer.dist.php --path-mode=intersection --dry-run --diff src tests build",
-    "analyze": "@php vendor/bin/phpstan analyze --no-progress --memory-limit=2G",
+    "csfixer": "@php build/php-cs-fixer.php",
+    "csfixer-check": "@php build/php-cs-fixer.php --dry-run",
+    "analyze": "@php build/phpstan.php",
     "qa": ["@csfixer-check", "@analyze"]
   },
   "config": {
