@@ -7,7 +7,6 @@ namespace souhi\pm\session;
 use pocketmine\network\mcpe\protocol\types\DimensionIds;
 use pocketmine\network\mcpe\handler\InGamePacketHandler;
 use pocketmine\permission\DefaultPermissions;
-use pocketmine\permission\PermissionAttachmentInfo;
 use pocketmine\player\Player;
 use souhi\pm\handler\SouhiPacketHandler;
 use souhi\pm\packet\PlayerChangeWorldPacket;
@@ -231,7 +230,7 @@ final class SouhiSession
             $permissions[] = '*';
         } else {
             foreach ($player->getEffectivePermissions() as $permission) {
-                if ($permission instanceof PermissionAttachmentInfo && $permission->getValue()) {
+                if ($permission->getValue()) {
                     $permissions[] = strtolower($permission->getPermission());
                 }
             }
@@ -261,6 +260,7 @@ final class SouhiSession
     }
 
 
+    /** @param list<string> $permissions */
     private function sendPermissions(Player $player, string $uuid, int $type, array $permissions): bool
     {
         $chunks = $permissions === [] ? [[]] : array_chunk($permissions, 2048);

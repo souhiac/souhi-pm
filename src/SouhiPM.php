@@ -13,7 +13,6 @@ use pocketmine\event\server\DataPacketReceiveEvent;
 use pocketmine\event\server\DataPacketSendEvent;
 use pocketmine\network\mcpe\protocol\PacketPool;
 use pocketmine\network\mcpe\protocol\PlayerAuthInputPacket;
-use pocketmine\network\mcpe\protocol\ServerboundPacket;
 use pocketmine\plugin\PluginBase;
 use pocketmine\scheduler\ClosureTask;
 use souhi\pm\packet\CustomDataPacket;
@@ -107,9 +106,7 @@ final class SouhiPM extends PluginBase
                     return;
                 }
                 $event->cancel();
-                if ($packet instanceof ServerboundPacket && $session !== null
-                    && $this->packetPool->isServerbound($packet->pid())
-                ) {
+                if ($session !== null && $this->packetPool->isServerbound($packet->pid())) {
                     $packet->handle($session->getIncomingPacketHandler());
                 }
             },

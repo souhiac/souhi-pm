@@ -9,6 +9,8 @@ use pmmp\encoding\ByteBufferWriter;
 
 abstract class Action
 {
+    protected const ID = -1;
+
     public function getTypeId(): int
     {
         return static::ID;
