@@ -52,8 +52,6 @@ final class SouhiPacketHandler extends PacketHandler
 {
 	private const MAX_BLOCK_RESYNC_DISTANCE_SQUARED = 64 ** 2;
 	private const MAX_CHUNK_RESYNC_DISTANCE = 4;
-	private const SURVIVAL_REACH = 7;
-	private const CREATIVE_REACH = 13;
 
 	private static ?ReflectionMethod $setPositionAndRotation = null;
 
@@ -115,7 +113,8 @@ final class SouhiPacketHandler extends PacketHandler
 				default => false,
 			};
 		} catch (FilterNoisyPacketException) {
-			$handled = false;
+			// PocketMine ignores a held click repeated on the same spot: nothing to correct.
+			$handled = true;
 		}
 
 		$status = match (true) {
@@ -285,11 +284,6 @@ final class SouhiPacketHandler extends PacketHandler
 				&& $player->getInventory()->isHotbarSlot($action->slot)) {
 				$this->session->hotbarCorrection = [$packet->transitionId, $action->slot];
 			}
-
-			if ($currentEpoch && $action instanceof InteractBlockAction) {
-				$position = $action->blockPosition;
-				$this->resyncBlockColumns($player, new Vector3($position->getX(), $position->getY(), $position->getZ()));
-			}
 		}
 
 		if (count($this->session->results) >= PlayerActionResultsPacket::MAX_RESULTS) {
@@ -305,30 +299,6 @@ final class SouhiPacketHandler extends PacketHandler
 		return $action instanceof UseItemAction
 			|| $action instanceof InteractBlockAction
 			|| $action instanceof ReleaseItemAction;
-	}
-
-	private function resyncBlockColumns(Player $player, Vector3 $position) : void
-	{
-		$reach = $player->isCreative() ? self::CREATIVE_REACH : self::SURVIVAL_REACH;
-		if (!$player->canInteract($position->add(0.5, 0.5, 0.5), $reach)) {
-			return;
-		}
-
-		$world = $player->getWorld();
-		$columns = [];
-		foreach ([$position, ...$position->sidesArray()] as $_ => $block) {
-			$x = $block->getFloorX() >> 4;
-			$z = $block->getFloorZ() >> 4;
-			$columns[World::chunkHash($x, $z)] = [$x, $z];
-		}
-
-		foreach ($columns as $_ => [$x, $z]) {
-			if ($player->getUsedChunkStatus($x, $z) === UsedChunkStatus::SENT
-				&& ($chunk = $world->getChunk($x, $z)) !== null
-			) {
-				$player->onChunkChanged($x, $z, $chunk);
-			}
-		}
 	}
 
 	private function handleTransaction(Player $player, TransactionData $transaction) : bool
