@@ -57,6 +57,23 @@ final class SouhiSessionManager
 			return;
 		}
 
+		$packets = $event->getPackets();
+		if (count($packets) === 1) {
+			$packet = $packets[array_key_first($packets)];
+			if (!$packet instanceof NetworkChunkPublisherUpdatePacket
+				&& !($packet instanceof MovePlayerPacket && $packet->mode === MovePlayerPacket::MODE_TELEPORT)
+			) {
+				// Pre-join sends can initialize a session before PlayerJoinEvent.
+				foreach ($event->getTargets() as $target) {
+					if (!isset($this->sessions[$target]) && ($player = $target->getPlayer()) !== null) {
+						$this->getOrCreate($player);
+					}
+				}
+
+				return;
+			}
+		}
+
 		foreach ($event->getTargets() as $_ => $target) {
 			$player = $target->getPlayer();
 			if ($player === null) {
@@ -70,7 +87,7 @@ final class SouhiSessionManager
 				continue;
 			}
 
-			foreach ($event->getPackets() as $_ => $packet) {
+			foreach ($packets as $_ => $packet) {
 				if (($packet instanceof MovePlayerPacket
 						&& $packet->mode === MovePlayerPacket::MODE_TELEPORT
 						&& $packet->actorRuntimeId === $player->getId())

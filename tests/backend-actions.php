@@ -228,7 +228,13 @@ $network = new PublicationFixtureNetworkSession($manager, $activeHandler, $playe
 );
 (new ReflectionProperty(Player::class, 'networkSession'))->setValue($player, $network);
 $sessions = new SouhiSessionManager();
+$ordinary = new PlayerActionResultsPacket();
+$sessions->beforeSend(new pocketmine\event\server\DataPacketSendEvent([$network], [$ordinary]));
+$early = $sessions->get($network) ?? throw new RuntimeException('Pre-join send did not initialize a session');
 $sessions->onJoin($player);
+if ($sessions->get($network) !== $early) {
+	throw new RuntimeException('Join replaced a pre-join session');
+}
 $session = $sessions->get($network) ?? throw new RuntimeException('Missing Souhi session');
 $state = $session;
 $state->results[] = new PlayerActionResult(12, 0, ActionResultStatus::APPLIED);
@@ -290,7 +296,7 @@ if (!$failedAnnouncementEvent->isCancelled()
 
 $network->allowSend = true;
 
-$publisherEvent = new pocketmine\event\server\DataPacketSendEvent([$network], [$publisherUpdate]);
+$publisherEvent = new pocketmine\event\server\DataPacketSendEvent([$network], [$ordinary, $publisherUpdate]);
 $sessions->beforeSend($publisherEvent);
 if ($publisherEvent->isCancelled()
 	|| $session->getWorldState()->world !== $world
