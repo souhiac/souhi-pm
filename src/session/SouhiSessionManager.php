@@ -15,6 +15,8 @@ use pocketmine\network\mcpe\protocol\MovePlayerPacket;
 use pocketmine\network\mcpe\protocol\NetworkChunkPublisherUpdatePacket;
 use pocketmine\player\Player;
 use WeakMap;
+use function array_key_first;
+use function count;
 
 final class SouhiSessionManager
 {
@@ -64,7 +66,7 @@ final class SouhiSessionManager
 				&& !($packet instanceof MovePlayerPacket && $packet->mode === MovePlayerPacket::MODE_TELEPORT)
 			) {
 				// Pre-join sends can initialize a session before PlayerJoinEvent.
-				foreach ($event->getTargets() as $target) {
+				foreach ($event->getTargets() as $_ => $target) {
 					if (!isset($this->sessions[$target]) && ($player = $target->getPlayer()) !== null) {
 						$this->getOrCreate($player);
 					}

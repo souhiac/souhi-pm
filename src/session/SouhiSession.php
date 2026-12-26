@@ -83,7 +83,7 @@ final class SouhiSession
 		}
 
 		$this->tickWorld();
-		if ($this->player->isConnected()) {
+		if ($this->results !== [] && $this->player->isConnected()) {
 			$this->publishTick();
 		}
 	}
@@ -217,7 +217,7 @@ final class SouhiSession
 			return;
 		}
 
-		$position = $player->getPosition()->asVector3();
+		$position = $player->getPosition();
 		if (!$state->forceSnapshot && $state->lastSnapshotPosition?->equals($position)) {
 			return;
 		}
@@ -225,11 +225,12 @@ final class SouhiSession
 		// This is a backend position sample, not a movement or ground-state receipt.
 		$packet = new PlayerPositionAckPacket();
 		$packet->transitionId = $state->transitionId;
-		$packet->position = $position;
+		$sample = $position->asVector3();
+		$packet->position = $sample;
 		if ($player->getNetworkSession()->sendDataPacket($packet)) {
 			$state->forceSnapshot = false;
 			$state->lastSnapshotServerTick = $serverTick;
-			$state->lastSnapshotPosition = $position;
+			$state->lastSnapshotPosition = $sample;
 			$state->playerUpdateAtSnapshot = $player->lastUpdate;
 		}
 	}
@@ -237,7 +238,6 @@ final class SouhiSession
 	private function syncPermissions() : bool
 	{
 		$player = $this->player;
-		$uuid = $player->getUniqueId()->toString();
 		$permissions = [];
 		if ($player->hasPermission(DefaultPermissions::ROOT_OPERATOR) || $player->hasPermission('souhi.admin')) {
 			$permissions[] = '*';
@@ -251,6 +251,11 @@ final class SouhiSession
 
 		$permissions = array_values(array_unique($permissions));
 		sort($permissions);
+		if ($permissions === $this->lastPermissions) {
+			return true;
+		}
+
+		$uuid = $player->getUniqueId()->toString();
 		if ($this->lastPermissions === null) {
 			if ($this->sendPermissions($player, $uuid, PermissionPacket::TYPE_UPDATE, $permissions)) {
 				$this->lastPermissions = $permissions;

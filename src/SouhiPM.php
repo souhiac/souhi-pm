@@ -100,14 +100,17 @@ final class SouhiPM extends PluginBase
 			DataPacketReceiveEvent::class,
 			function (DataPacketReceiveEvent $event) : void {
 				$packet = $event->getPacket();
-				$origin = $event->getOrigin();
-				$session = $origin->getPlayer() !== null ? $this->sessions->get($origin) : null;
-				if ($packet instanceof PlayerAuthInputPacket && $session?->isWaitingForWorld()) {
-					$event->cancel();
+				if (!$packet instanceof PlayerAuthInputPacket && !$packet instanceof CustomDataPacket) {
 					return;
 				}
 
-				if (!$packet instanceof CustomDataPacket) {
+				$origin = $event->getOrigin();
+				$session = $origin->getPlayer() !== null ? $this->sessions->get($origin) : null;
+				if ($packet instanceof PlayerAuthInputPacket) {
+					if ($session?->isWaitingForWorld()) {
+						$event->cancel();
+					}
+
 					return;
 				}
 

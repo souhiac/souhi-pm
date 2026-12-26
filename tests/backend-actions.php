@@ -235,7 +235,41 @@ $sessions->onJoin($player);
 if ($sessions->get($network) !== $early) {
 	throw new RuntimeException('Join replaced a pre-join session');
 }
+
 $session = $sessions->get($network) ?? throw new RuntimeException('Missing Souhi session');
+$server = (new ReflectionClass(pocketmine\Server::class))->newInstanceWithoutConstructor();
+(new ReflectionProperty(Entity::class, 'server'))->setValue($player, $server);
+$location = new ReflectionProperty(Entity::class, 'location');
+$location->setValue($player, new Location(0, 64, 0, $player->fixtureWorld, 0, 0));
+$worldState = $session->getWorldState();
+$worldState->forceSnapshot = true;
+$network->allowSend = false;
+$session->tickWorld();
+if (!$worldState->forceSnapshot || $worldState->lastSnapshotPosition !== null) {
+	throw new RuntimeException('Failed position sample was consumed');
+}
+
+$network->allowSend = true;
+$session->tickWorld();
+$session->tickWorld();
+if (count($network->sent) !== 1 || $worldState->forceSnapshot) {
+	throw new RuntimeException('Forced sample was lost or duplicated');
+}
+
+(new ReflectionProperty(pocketmine\Server::class, 'tickCounter'))->setValue($server, 1);
+(new ReflectionProperty(Entity::class, 'lastUpdate'))->setValue($player, 1);
+$session->tickWorld();
+if (count($network->sent) !== 1) {
+	throw new RuntimeException('Stationary player produced a duplicate sample');
+}
+
+$location->setValue($player, new Location(1, 64, 0, $player->fixtureWorld, 0, 0));
+$session->tickWorld();
+if (count($network->sent) !== 2 || $worldState->lastSnapshotPosition?->x !== 1.0) {
+	throw new RuntimeException('Movement after an unchanged sample was lost');
+}
+
+$network->sent = [];
 $state = $session;
 $state->results[] = new PlayerActionResult(12, 0, ActionResultStatus::APPLIED);
 $state->results[] = new PlayerActionResult(13, 1, ActionResultStatus::STALE);
