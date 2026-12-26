@@ -330,26 +330,37 @@ final class SouhiPacketHandler extends PacketHandler
 	public function handlePlayerWorldReady(PlayerWorldReadyPacket $packet) : bool
 	{
 		$player = $this->session->getPlayer();
+		$network = $player->getNetworkSession();
 		if ($packet->acknowledged || $packet->transitionId <= 0
-			|| !$player->getNetworkSession()->getHandler() instanceof InGamePacketHandler) {
+			|| !$network->getHandler() instanceof InGamePacketHandler) {
 			return false;
 		}
 
 		$state = $this->worldState;
-		if ($state->transitionId !== $packet->transitionId
-			|| $state->world !== $player->getWorld()
-		) {
+		if (!$state->matches($packet->transitionId, $player->getWorld())) {
 			return true;
 		}
+
 		if ($state->transitionDeadlineNanos !== null) {
+			$manager = $network->getInvManager();
+			if ($manager === null) {
+				return true;
+			}
+
 			$this->syncState($player, $state, PlayerResyncPacket::ALL);
+			// requestSyncAll() normally runs on the next network tick. The proxy
+			// resumes actions as soon as the confirmation enters the stream.
+			$manager->flushPendingUpdates();
+			if (!$state->matches($packet->transitionId, $player->getWorld())) {
+				return true;
+			}
 		}
 
 		$confirmation = new PlayerWorldReadyPacket();
 		$confirmation->transitionId = $packet->transitionId;
 		$confirmation->acknowledged = true;
-		if ($player->getNetworkSession()->sendDataPacket($confirmation)) {
-			$this->session->release($player, $state);
+		if ($network->sendDataPacket($confirmation)) {
+			$this->session->release($player, $state, $packet->transitionId);
 		}
 
 		return true;
@@ -364,9 +375,7 @@ final class SouhiPacketHandler extends PacketHandler
 		}
 
 		$state = $this->worldState;
-		if ($state->world !== $player->getWorld()
-			|| $state->transitionId !== $packet->transitionId
-		) {
+		if (!$state->matches($packet->transitionId, $player->getWorld())) {
 			return true;
 		}
 

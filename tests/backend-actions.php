@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 use pmmp\encoding\ByteBufferReader;
 use pmmp\encoding\ByteBufferWriter;
+use pocketmine\entity\AttributeMap;
 use pocketmine\entity\Entity;
 use pocketmine\entity\Human;
 use pocketmine\entity\Location;
@@ -24,6 +25,7 @@ use pocketmine\network\mcpe\protocol\NetworkChunkPublisherUpdatePacket;
 use pocketmine\network\mcpe\protocol\PacketDecodeException;
 use pocketmine\network\mcpe\protocol\PacketPool;
 use pocketmine\network\mcpe\protocol\types\BlockPosition;
+use pocketmine\network\mcpe\StandardEntityEventBroadcaster;
 use pocketmine\permission\PermissibleInternal;
 use pocketmine\player\Player;
 use pocketmine\utils\ObjectSet;
@@ -96,6 +98,11 @@ final class ListenerFixturePlayer extends Player
 		return $this->fixtureWorld;
 	}
 
+	public function sendData(?array $targets, ?array $data = null) : void
+	{
+		// Metadata publication is independent of inventory flushing in this fixture.
+	}
+
 	public function __destruct()
 	{
 	}
@@ -117,6 +124,7 @@ final class ListenerFixtureWorld extends World
 $player = (new ReflectionClass(ListenerFixturePlayer::class))->newInstanceWithoutConstructor();
 (new ReflectionProperty(Human::class, 'uuid'))->setValue($player, Uuid::uuid4());
 (new ReflectionProperty(Entity::class, 'lastUpdate'))->setValue($player, 0);
+(new ReflectionProperty(Entity::class, 'attributeMap'))->setValue($player, new AttributeMap());
 $permissible = (new ReflectionClass(PermissibleInternal::class))->newInstanceWithoutConstructor();
 (new ReflectionProperty(PermissibleInternal::class, 'permissionRecalculationCallbacks'))
 	->setValue($permissible, new ObjectSet());
@@ -137,9 +145,16 @@ final class PublicationFixtureInventoryManager extends InventoryManager
 {
 	public ?Closure $onFlush = null;
 	public int $flushes = 0;
+	public int $syncRequests = 0;
 
 	public function __construct()
 	{
+	}
+
+	public function requestSyncAll() : void
+	{
+		++$this->syncRequests;
+		parent::requestSyncAll();
 	}
 
 	public function flushPendingUpdates() : void
@@ -180,6 +195,16 @@ final class PublicationFixtureNetworkSession extends NetworkSession
 		return $this->fixturePlayer;
 	}
 
+	public function syncAbilities(Player $for) : void
+	{
+		// This fixture has no native ability state.
+	}
+
+	public function syncAdventureSettings() : void
+	{
+		// This fixture has no native adventure settings.
+	}
+
 	public function sendDataPacket(ClientboundPacket $packet, bool $immediate = false) : bool
 	{
 		if (!$this->allowSend) {
@@ -197,6 +222,10 @@ final class PublicationFixtureNetworkSession extends NetworkSession
 $manager = new PublicationFixtureInventoryManager();
 $activeHandler = (new ReflectionClass(InGamePacketHandler::class))->newInstanceWithoutConstructor();
 $network = new PublicationFixtureNetworkSession($manager, $activeHandler, $player);
+(new ReflectionProperty(NetworkSession::class, 'entityEventBroadcaster'))->setValue(
+	$network,
+	(new ReflectionClass(StandardEntityEventBroadcaster::class))->newInstanceWithoutConstructor()
+);
 (new ReflectionProperty(Player::class, 'networkSession'))->setValue($player, $network);
 $sessions = new SouhiSessionManager();
 $sessions->onJoin($player);
@@ -277,6 +306,63 @@ $worldReady->acknowledged = false;
 $sentBeforeStaleWorldReady = count($network->sent);
 if (!$handler->handlePlayerWorldReady($worldReady) || count($network->sent) !== $sentBeforeStaleWorldReady) {
 	throw new RuntimeException('A stale world-ready packet changed transition state');
+}
+
+$worldState = $session->getWorldState();
+$worldReady->transitionId = $worldState->transitionId;
+$flushesBeforeReady = $manager->flushes;
+$sentBeforeReady = count($network->sent);
+if (!$handler->handlePlayerWorldReady($worldReady)
+	|| $manager->syncRequests !== 1
+	|| count($network->sent) !== $sentBeforeReady + 1
+	|| $network->sent[$sentBeforeReady][0] !== $flushesBeforeReady + 1
+	|| !$network->sent[$sentBeforeReady][1] instanceof PlayerWorldReadyPacket
+	|| !$network->sent[$sentBeforeReady][1]->acknowledged
+	|| $network->sent[$sentBeforeReady][1]->transitionId !== $worldReady->transitionId
+	|| $worldState->transitionDeadlineNanos !== null
+	|| $player->hasNoClientPredictions()
+) {
+	throw new RuntimeException('An active world transition was confirmed before the inventory flush or was not released');
+}
+if (!$handler->handlePlayerWorldReady($worldReady)
+	|| count($network->sent) !== $sentBeforeReady + 2
+	|| !$network->sent[$sentBeforeReady + 1][1] instanceof PlayerWorldReadyPacket
+	|| $manager->syncRequests !== 1
+	|| $manager->flushes !== $flushesBeforeReady + 1
+) {
+	throw new RuntimeException('A repeated world-ready request did not retry just the confirmation');
+}
+
+$moveToWorld = static function (string $name) use ($player, $session) : void {
+	$world = new ListenerFixtureWorld($name);
+	$player->fixtureWorld = $world;
+	(new ReflectionProperty(Entity::class, 'location'))->setValue($player, new Location(1, 64, 1, $world, 90, 0));
+	if (!$session->announceWorld()) {
+		throw new RuntimeException('Could not announce the fixture world');
+	}
+};
+$moveToWorld('world-c');
+$worldReady->transitionId = $worldState->transitionId;
+$sentBeforeReentrantReady = count($network->sent);
+$manager->onFlush = static fn() => $moveToWorld('world-d');
+if (!$handler->handlePlayerWorldReady($worldReady)
+	|| count($network->sent) !== $sentBeforeReentrantReady + 1
+	|| !$network->sent[$sentBeforeReentrantReady][1] instanceof PlayerChangeWorldPacket
+	|| $worldState->transitionId !== $worldReady->transitionId + 1
+	|| $worldState->transitionDeadlineNanos === null
+	|| !$player->hasNoClientPredictions()
+) {
+	throw new RuntimeException('A world change during the inventory flush confirmed or released the wrong transition');
+}
+
+$worldReady->transitionId = $worldState->transitionId;
+$network->onPublication = static fn() => $moveToWorld('world-e');
+if (!$handler->handlePlayerWorldReady($worldReady)
+	|| $worldState->transitionId !== $worldReady->transitionId + 1
+	|| $worldState->transitionDeadlineNanos === null
+	|| !$player->hasNoClientPredictions()
+) {
+	throw new RuntimeException('A world change during confirmation publication released the new transition');
 }
 
 $invalidResync = new PlayerResyncPacket();

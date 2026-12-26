@@ -187,9 +187,14 @@ final class SouhiSession
 		$this->sendPositionSnapshot($player, $state);
 	}
 
-	public function release(Player $player, PlayerWorldState $state) : void
+	public function release(Player $player, PlayerWorldState $state, ?int $confirmedTransitionId = null) : void
 	{
 		if ($state->transitionDeadlineNanos === null) {
+			return;
+		}
+		// A send listener may have started another transition during confirmation.
+		// Closing the session always restores predictions, even after a world switch.
+		if ($confirmedTransitionId !== null && !$state->matches($confirmedTransitionId, $player->getWorld())) {
 			return;
 		}
 

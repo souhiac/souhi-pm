@@ -26,4 +26,9 @@ final class PlayerWorldState
 		public World $world,
 	) {
 	}
+
+	public function matches(int $transitionId, World $world) : bool
+	{
+		return $this->transitionId === $transitionId && $this->world === $world;
+	}
 }
