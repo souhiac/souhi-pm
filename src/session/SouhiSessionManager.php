@@ -11,8 +11,12 @@ namespace souhi\pm\session;
 use pocketmine\event\server\DataPacketSendEvent;
 use pocketmine\network\mcpe\handler\InGamePacketHandler;
 use pocketmine\network\mcpe\NetworkSession;
+use pocketmine\network\mcpe\protocol\ClientboundPacket;
+use pocketmine\network\mcpe\protocol\LevelChunkPacket;
 use pocketmine\network\mcpe\protocol\MovePlayerPacket;
 use pocketmine\network\mcpe\protocol\NetworkChunkPublisherUpdatePacket;
+use pocketmine\network\mcpe\protocol\SetTimePacket;
+use pocketmine\network\mcpe\protocol\SubChunkPacket;
 use pocketmine\player\Player;
 use WeakMap;
 use function array_key_first;
@@ -62,9 +66,7 @@ final class SouhiSessionManager
 		$packets = $event->getPackets();
 		if (count($packets) === 1) {
 			$packet = $packets[array_key_first($packets)];
-			if (!$packet instanceof NetworkChunkPublisherUpdatePacket
-				&& !($packet instanceof MovePlayerPacket && $packet->mode === MovePlayerPacket::MODE_TELEPORT)
-			) {
+			if (!$this->canStartWorld($packet)) {
 				// Pre-join sends can initialize a session before PlayerJoinEvent.
 				foreach ($event->getTargets() as $_ => $target) {
 					if (!isset($this->sessions[$target]) && ($player = $target->getPlayer()) !== null) {
@@ -90,10 +92,8 @@ final class SouhiSessionManager
 			}
 
 			foreach ($packets as $_ => $packet) {
-				if (($packet instanceof MovePlayerPacket
-						&& $packet->mode === MovePlayerPacket::MODE_TELEPORT
-						&& $packet->actorRuntimeId === $player->getId())
-					|| $packet instanceof NetworkChunkPublisherUpdatePacket
+				if ($this->canStartWorld($packet)
+					&& (!$packet instanceof MovePlayerPacket || $packet->actorRuntimeId === $player->getId())
 				) {
 					if (!$session->announceWorld()) {
 						$event->cancel();
@@ -103,6 +103,16 @@ final class SouhiSessionManager
 				}
 			}
 		}
+	}
+
+	private function canStartWorld(ClientboundPacket $packet) : bool
+	{
+		// NetworkSession::onEnterWorld sends time after the old chunk queue is cleared.
+		return $packet instanceof SetTimePacket
+			|| $packet instanceof NetworkChunkPublisherUpdatePacket
+			|| $packet instanceof LevelChunkPacket
+			|| $packet instanceof SubChunkPacket
+			|| ($packet instanceof MovePlayerPacket && $packet->mode === MovePlayerPacket::MODE_TELEPORT);
 	}
 
 	public function shutdown() : void

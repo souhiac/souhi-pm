@@ -24,11 +24,14 @@ use pocketmine\network\mcpe\protocol\ClientboundPacket;
 use pocketmine\network\mcpe\protocol\NetworkChunkPublisherUpdatePacket;
 use pocketmine\network\mcpe\protocol\PacketDecodeException;
 use pocketmine\network\mcpe\protocol\PacketPool;
+use pocketmine\network\mcpe\protocol\SetTimePacket;
 use pocketmine\network\mcpe\protocol\types\BlockPosition;
 use pocketmine\network\mcpe\StandardEntityEventBroadcaster;
 use pocketmine\permission\PermissibleInternal;
 use pocketmine\player\Player;
+use pocketmine\player\UsedChunkStatus;
 use pocketmine\utils\ObjectSet;
+use pocketmine\world\format\Chunk;
 use pocketmine\world\World;
 use Ramsey\Uuid\Uuid;
 use souhi\pm\packet\ActionPacket;
@@ -110,6 +113,13 @@ final class ListenerFixturePlayer extends Player
 
 final class ListenerFixtureWorld extends World
 {
+	public ?Chunk $sentChunk = null;
+
+	public function getChunk(int $chunkX, int $chunkZ) : ?Chunk
+	{
+		return $chunkX === 8 && $chunkZ === -5 ? $this->sentChunk : null;
+	}
+
 	public function __construct(
 		private readonly string $folderName
 	) {
@@ -412,6 +422,44 @@ $invalidResync->blockPositions = [];
 $invalidResync->chunkPositions = [];
 if ($handler->handlePlayerResync($invalidResync)) {
 	throw new RuntimeException('An empty resync request was accepted');
+}
+
+$world = new ListenerFixtureWorld('world-f');
+$player->fixtureWorld = $world;
+$location->setValue($player, new Location(1, 64, 1, $world, 90, 0));
+$world->sentChunk = new Chunk([], true);
+(new ReflectionProperty(Player::class, 'usedChunks'))->setValue($player, [World::chunkHash(8, -5) => UsedChunkStatus::SENT, World::chunkHash(2, 1) => UsedChunkStatus::REQUESTED_SENDING]);
+$beforeTime = count($network->sent);
+$time = new pocketmine\event\server\DataPacketSendEvent([$network], [SetTimePacket::create(100)]);
+$sessions->beforeSend($time);
+$sessions->beforeSend($publisherEvent);
+if ($time->isCancelled() || count($network->sent) !== $beforeTime + 1
+	|| !$network->sent[$beforeTime][1] instanceof PlayerChangeWorldPacket
+	|| $network->sent[$beforeTime][1]->worldId !== 'world-f'
+	|| $player->getUsedChunkStatus(8, -5) !== UsedChunkStatus::NEEDED
+	|| $player->getUsedChunkStatus(2, 1) !== UsedChunkStatus::REQUESTED_SENDING
+) {
+	throw new RuntimeException('World entry did not announce once and requeue only previously sent terrain');
+}
+
+$previousId = $worldState->transitionId;
+$player->fixtureWorld = new ListenerFixtureWorld('world-g');
+$network->onPublication = static function () use ($player, $session, $location) : void {
+	$player->fixtureWorld = new ListenerFixtureWorld('world-h');
+	$location->setValue($player, new Location(5, 64, 5, $player->fixtureWorld, 0, 0));
+	if ($session->announceWorld()) {
+		throw new RuntimeException('An overlapping announcement reused an in-flight transition ID');
+	}
+};
+if ($session->announceWorld()) {
+	throw new RuntimeException('An obsolete transition was allowed to publish terrain');
+}
+
+$session->tickWorld();
+if (!$worldState->matches($previousId + 2, $player->fixtureWorld)
+	|| $network->sent[array_key_last($network->sent)][1]->worldId !== 'world-h'
+) {
+	throw new RuntimeException('The final destination did not receive a fresh transition ID');
 }
 
 $sessions->onQuit($player);

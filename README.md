@@ -82,6 +82,8 @@ stateDiagram-v2
 
 A transition has an epoch ID. Actions and acknowledgments from an earlier epoch become stale and cannot complete the current transition. During a world change, PocketMine temporarily blocks movement and restores the prediction setting it found beforehand.
 
+SouhiPM announces a change of world before PocketMine sends the new world's time, even when both worlds use the Overworld dimension. Teleport, terrain, publisher and tick handling provide fallback triggers. If compressed columns have already been sent, PocketMine queues them again across the active view. Columns still being prepared stay in the native queue.
+
 Resynchronization requests are bounded: at most 16 block positions and 4 chunk columns per packet. The backend also limits target distance and never generates a chunk to answer a request. Action results are batched up to 128 per packet.
 
 ## Installation and development

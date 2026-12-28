@@ -13,6 +13,8 @@ use pocketmine\network\mcpe\handler\InGamePacketHandler;
 use pocketmine\network\mcpe\protocol\types\DimensionIds;
 use pocketmine\permission\DefaultPermissions;
 use pocketmine\player\Player;
+use pocketmine\player\UsedChunkStatus;
+use pocketmine\world\World;
 use souhi\pm\handler\SouhiPacketHandler;
 use souhi\pm\packet\PermissionPacket;
 use souhi\pm\packet\PlayerActionResultsPacket;
@@ -35,6 +37,7 @@ final class SouhiSession
 
 	private readonly SouhiPacketHandler $incomingPacketHandler;
 	private readonly PlayerWorldState $worldState;
+	private bool $announcingWorld = false;
 	public int $lastActionId = 0;
 	/** @var array{int, int}|null */
 	public ?array $hotbarCorrection = null;
@@ -90,32 +93,62 @@ final class SouhiSession
 
 	public function announceWorld() : bool
 	{
+		if ($this->announcingWorld) {
+			return false;
+		}
+
 		$player = $this->player;
 		$state = $this->worldState;
 		$location = $player->getLocation();
+		$world = $player->getWorld();
 		$packet = new PlayerChangeWorldPacket();
 		$packet->transitionId = $state->transitionId + 1;
-		$packet->worldId = $player->getWorld()->getFolderName();
+		$packet->worldId = $world->getFolderName();
 		// Axolotl sends every PocketMine world as the Overworld.
 		$packet->dimension = DimensionIds::OVERWORLD;
 		$packet->position = $location->asVector3();
 		$packet->yaw = $location->yaw;
 		$packet->pitch = $location->pitch;
 		$networkSession = $player->getNetworkSession();
-		if (!$networkSession->sendDataPacket($packet)) {
+		$this->announcingWorld = true;
+		try {
+			if (!$networkSession->sendDataPacket($packet)) {
+				return false;
+			}
+		} finally {
+			$this->announcingWorld = false;
+		}
+
+		// A send listener may teleport the player again. The proxy already consumed
+		// this ID, so the next tick must announce the new world with a fresh one.
+		$state->world = $world;
+		$state->transitionId = $packet->transitionId;
+		if ($player->getWorld() !== $world) {
 			return false;
 		}
 		if ($state->transitionDeadlineNanos === null) {
 			$state->previousNoClientPredictions = $player->hasNoClientPredictions();
 		}
 
-		$state->world = $player->getWorld();
-		$state->transitionId = $packet->transitionId;
 		$state->transitionDeadlineNanos = hrtime(true) + self::TRANSITION_TIMEOUT_NANOS;
 		$state->playerUpdateAtSnapshot = $player->lastUpdate;
 		$state->lastSnapshotServerTick = null;
 		$state->lastSnapshotPosition = null;
 		$state->forceSnapshot = false;
+		// Compressed columns bypass DataPacketSendEvent. A late announcement clears them
+		// at the proxy, so let the native send queue restore the entire active view.
+		foreach ($player->getUsedChunks() as $hash => $status) {
+			if ($status !== UsedChunkStatus::SENT) {
+				continue;
+			}
+
+			World::getXZ($hash, $x, $z);
+			$chunk = $world->getChunk($x, $z);
+			if ($chunk !== null) {
+				$player->onChunkChanged($x, $z, $chunk);
+			}
+		}
+
 		$player->setNoClientPredictions();
 		return true;
 	}
